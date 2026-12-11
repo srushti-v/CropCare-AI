@@ -1,0 +1,22 @@
+
+# Environment variables
+.env
+.env.*
+**/.env
+**/.env.*
+
+# Dependencies
+**/node_modules/
+
+# Build files
+**/dist/
+**/dist-ssr/
+
+# Uploaded images
+backend/uploads/
+
+# Logs
+*.log
+
+# Local files
+*.local
