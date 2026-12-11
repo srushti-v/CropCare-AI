@@ -14,6 +14,14 @@ const handleDetectionRoutes = require("./routes/detectionRoutes");
 const handleDiseaseInfoRoutes = require("./routes/diseaseInfoRoutes");
 
 const PORT = process.env.PORT || 5000;
+
+const FRONTEND_URL = process.env.FRONTEND_URL;
+
+const allowedOrigins = [
+  FRONTEND_URL,
+  "http://localhost:5173"
+].filter(Boolean);
+
 const UPLOADS_DIR = path.join(__dirname, "uploads");
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -25,14 +33,35 @@ const ALLOWED_EXTENSIONS = [
   ".webp"
 ];
 
-const sendJSON = (res, statusCode, data) => {
+// CORS configuration
+const setCorsHeaders = (req, res) => {
+  const origin = req.headers.origin;
+
+  if (allowedOrigins.includes(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+  }
+
+  res.setHeader("Vary", "Origin");
+
+  res.setHeader(
+    "Access-Control-Allow-Methods",
+    "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+  );
+
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type, Authorization"
+  );
+};
+
+// Send JSON response
+const sendJSON = (res, statusCode, data, req) => {
   if (res.writableEnded) return;
 
+  setCorsHeaders(req, res);
+
   res.writeHead(statusCode, {
-    "Content-Type": "application/json",
-    "Access-Control-Allow-Origin": "http://localhost:5173",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization"
+    "Content-Type": "application/json"
   });
 
   res.end(JSON.stringify(data));
@@ -217,6 +246,7 @@ const parseMultipart = async (req, rawBody) => {
         const error = new Error(
           "Please upload only one image at a time."
         );
+
         error.statusCode = 400;
         throw error;
       }
@@ -225,6 +255,7 @@ const parseMultipart = async (req, rawBody) => {
         const error = new Error(
           "Use 'image' as the uploaded file field name."
         );
+
         error.statusCode = 400;
         throw error;
       }
@@ -239,11 +270,11 @@ const parseMultipart = async (req, rawBody) => {
         const error = new Error(
           "Only JPG, JPEG, PNG and WEBP images are allowed."
         );
+
         error.statusCode = 400;
         throw error;
       }
 
-      // Validate file contents before saving
       validateImage(content, extension);
 
       const fileName = `${crypto.randomUUID()}${extension}`;
@@ -304,34 +335,44 @@ const readBody = async (req) => {
   return {};
 };
 
+// Create HTTP server
 const server = http.createServer(async (req, res) => {
   const pathname = new URL(
     req.url,
     `http://${req.headers.host || "localhost"}`
   ).pathname;
 
+  // Handle CORS preflight requests
   if (req.method === "OPTIONS") {
-    res.writeHead(204, {
-      "Access-Control-Allow-Origin": "http://localhost:5173",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization"
-    });
-
+    setCorsHeaders(req, res);
+    res.writeHead(204);
     return res.end();
   }
 
+  // Backend root endpoint
   if (req.method === "GET" && pathname === "/") {
-    return sendJSON(res, 200, {
-      success: true,
-      message: "CropCare AI Backend is running!"
-    });
+    return sendJSON(
+      res,
+      200,
+      {
+        success: true,
+        message: "CropCare AI Backend is running!"
+      },
+      req
+    );
   }
 
+  // Health check endpoint
   if (req.method === "GET" && pathname === "/api/health") {
-    return sendJSON(res, 200, {
-      success: true,
-      message: "CropCare AI API is working!"
-    });
+    return sendJSON(
+      res,
+      200,
+      {
+        success: true,
+        message: "CropCare AI API is working!"
+      },
+      req
+    );
   }
 
   try {
@@ -350,30 +391,52 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (result) {
-      return sendJSON(res, result.statusCode, result.data);
+      return sendJSON(
+        res,
+        result.statusCode,
+        result.data,
+        req
+      );
     }
 
-    return sendJSON(res, 404, {
-      success: false,
-      message: "Route not found."
-    });
+    return sendJSON(
+      res,
+      404,
+      {
+        success: false,
+        message: "Route not found."
+      },
+      req
+    );
 
   } catch (error) {
     console.error("Server error:", error.message);
 
-    return sendJSON(res, error.statusCode || 400, {
-      success: false,
-      message: error.message || "Something went wrong."
-    });
+    return sendJSON(
+      res,
+      error.statusCode || 400,
+      {
+        success: false,
+        message: error.message || "Something went wrong."
+      },
+      req
+    );
   }
 });
 
+// Start server
 const startServer = async () => {
-  await connectDB();
+  try {
+    await connectDB();
 
-  server.listen(PORT, () => {
-    console.log(`Server running on http://localhost:${PORT}`);
-  });
+    server.listen(PORT, "0.0.0.0", () => {
+      console.log(`CropCare AI server running on port ${PORT}`);
+    });
+
+  } catch (error) {
+    console.error("Failed to start server:", error);
+    process.exit(1);
+  }
 };
 
 startServer();
